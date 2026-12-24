@@ -615,8 +615,10 @@ open class CarPlayHostActivity : ComponentActivity() {
     private var carPlayDock = CarPlayDock.AUTOMATIC
     /** The view areas the next session declares (see createAirPlayConfig). */
     private var pendingViewAreas: CarPlayViewAreas? = null
-    // The still frame over a view-area switch (opt-in display transitions).
+    // The still frame over a view-area switch.
     private var resizeBridge: SplitResizeBridge? = null
+    // Whether the visible still frame also holds CarPlay touches back (the opt-in display transitions).
+    private var resizeBridgePausesTouches = false
     /**
      * The opt-in display transitions (Advanced → Display) as the running session read them: the waiting
      * screen until the first frame, the remembered split sizes and the still frame over a window change.
@@ -637,6 +639,7 @@ open class CarPlayHostActivity : ComponentActivity() {
     }
     private var harmanFullscreenEnabled = false
     private var harmanFullscreenApplied = false
+    private var lastSystemBarsLog: String? = null
     private var safeAreaDrawOutside = true
     private var mainDisplayDisableSafeArea = false
     private var blackCornerRadiusDp = 0
@@ -909,7 +912,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         // 应用排队尺寸前再确认当前窗口，拒绝过期事件。
         // A queued old resize must not select an area after the window has already changed again.
         val view = videoView
-        if (displayTransitions && view != null && view.width > 0 && view.height > 0 &&
+        if (view != null && view.width > 0 && view.height > 0 &&
             (view.width != size.width || view.height != size.height)) {
             scheduleDisplaySize(view.width, view.height)
             return@Runnable
@@ -6365,9 +6368,10 @@ open class CarPlayHostActivity : ComponentActivity() {
         // again once the bars it hid are back, or that apply reconnects at the player's size (#1180).
         if (sessionDisplay != null && videoPlayerCoversHost()) videoPlayerHeldSize = true
         pendingDisplaySize = size
-        // With a turning screen's square canvas nothing reconnects, so the turn need not wait for the size to settle.
+        // A view-area switch never renegotiates the session, and waiting only leaves the old frame in the
+        // new window; turn and split-area switches can apply as soon as the view has its new size.
         mainHandler.postDelayed(applyDisplaySize,
-            if (sessionDisplay?.viewAreas?.turnsWithScreen == true) 0L else DISPLAY_CHANGE_DEBOUNCE_MILLIS)
+            if (sessionDisplay?.viewAreas != null) 0L else DISPLAY_CHANGE_DEBOUNCE_MILLIS)
     }
 
     private fun isMultiWindowActive(): Boolean {
@@ -6527,8 +6531,10 @@ open class CarPlayHostActivity : ComponentActivity() {
         val changed = target != areas.current
         val sent = if (!changed) true else controller?.showViewArea(target) == true
         if (sent) {
-            if (changed && displayTransitions) {
-                showSplitResizeBridge()
+            if (changed) {
+                // Cover the switch even when the opt-in display transitions are off: until the iPhone
+                // renders the new area, the texture still holds the old area's geometry.
+                showViewAreaCover(pauseTouches = displayTransitions)
             }
             areas.use(target)
         }
@@ -6541,6 +6547,7 @@ open class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun clearDisplayTransition() {
+        resizeBridgePausesTouches = false
         resizeBridge?.clear()
         projectionWaiting?.presented()
         // Cancel delayed dimensions from the outgoing session, too.
@@ -6548,17 +6555,26 @@ open class CarPlayHostActivity : ComponentActivity() {
         // Keep an interrupted touch sequence suppressed until a fresh DOWN.
     }
 
+    private fun showSplitResizeBridge() = showViewAreaCover(pauseTouches = true)
+
     // 无有效快照时沿原生切换，不凭空盖黑或开始吞触摸。
-    private fun showSplitResizeBridge() {
+    private fun showViewAreaCover(pauseTouches: Boolean) {
         val bridge = resizeBridge ?: return
         val baseline = sink?.liveVideoCounters()?.rendered ?: 0L
         val frame = (videoView as? TextureView)?.let { runCatching { it.bitmap }.getOrNull() }
         // SurfaceView and failed captures switch without a cover; never invent a black one.
-        if (frame == null || frame.isRecycled) { bridge.clear(); return }
-        // Also drops a press still held back for the settings swipe: sent after this release, it would stay
-        // down on the iPhone, because its own release is suppressed below.
-        releaseCarPlayTouches()
-        resizeTouchSuppressed = true
+        if (frame == null || frame.isRecycled) {
+            resizeBridgePausesTouches = false
+            bridge.clear()
+            return
+        }
+        if (pauseTouches) {
+            // Also drops a press still held back for the settings swipe: sent after this release, it would stay
+            // down on the iPhone, because its own release is suppressed below.
+            releaseCarPlayTouches()
+            resizeTouchSuppressed = true
+        }
+        resizeBridgePausesTouches = pauseTouches
         bridge.show(frame) { (sink?.liveVideoCounters()?.rendered ?: -1L) > baseline }
     }
 
@@ -7340,7 +7356,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         // 快照期间暂停 CarPlay 触摸，设置入口保持可用。
         // Settings gestures above remain available. Resume CarPlay only with a fresh DOWN,
         // so a finger held across the cover cannot send a release without its matching press.
-        val resizing = resizeBridge?.visibility == View.VISIBLE
+        val resizing = resizeBridgePausesTouches && resizeBridge?.visibility == View.VISIBLE
         if (event.actionMasked == MotionEvent.ACTION_DOWN && !resizing) resizeTouchSuppressed = false
         if (resizing) resizeTouchSuppressed = true
         if (resizeTouchSuppressed) return true
@@ -7682,6 +7698,41 @@ open class CarPlayHostActivity : ComponentActivity() {
         }
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        applyLegacySystemBarVisibility(
+            showTop = !hideTop || peek,
+            showBottom = !hideBottom || peek,
+        )
+        val barsLog = "System bars: hide_top_bar=$hideTopBar hide_bottom_bar=$hideBottomBar " +
+            "multi_window=$multiWindow peek=$peek"
+        if (barsLog != lastSystemBarsLog) {
+            lastSystemBarsLog = barsLog
+            appendLog(barsLog)
+        }
+    }
+
+    /**
+     * WindowInsetsControllerCompat on Android 10 uses the legacy systemUiVisibility flags. Clear the
+     * immersive flags left behind by a previous hide, and when both bars are requested visible ask the
+     * SystemUI not to keep its fullscreen dock hidden (a compatibility fallback for OEM fullscreen modes).
+     */
+    private fun applyLegacySystemBarVisibility(showTop: Boolean, showBottom: Boolean) {
+        val decor = window.decorView
+        var flags = decor.systemUiVisibility
+        var next = flags
+        if (showTop) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            next = next and View.SYSTEM_UI_FLAG_FULLSCREEN.inv()
+        }
+        if (showBottom) {
+            next = next and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION.inv()
+        }
+        if (showTop && showBottom) {
+            next = next and (View.SYSTEM_UI_FLAG_IMMERSIVE or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY).inv()
+            window.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+        }
+        if (next != flags) decor.systemUiVisibility = next
     }
 
     /**

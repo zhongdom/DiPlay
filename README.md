@@ -2,25 +2,24 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Français](README.fr.md)
 
-**CarPlay for compatible BYD Android head units.** Wired and wireless, with the familiar DiAuto interface. Independent app: `com.shihab.diplay`.
-
-> **BYD support scope:** These projects focus on BYD cars. They may work on other brands, but other brands are unsupported and there are no plans to add support or fix brand-specific incompatibilities.
-
 [Download & website](https://shihabal3amri.github.io/DiPlay/) · [Release](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.2.23) · [Report a problem](https://github.com/shihabal3amri/DiPlay/issues/new/choose)
 
 ![DiPlay home](site/assets/home.png)
 
-## Personal fork notes — XPeng E38
+## Personal fork notes — 2024 XPeng G9 (E38)
 
-This fork is based on upstream DiPlay 0.2.23 and adapts it for a non-BYD **XPeng E38** head unit (Android 10, 2400×1200). It installs beside the upstream app with the independent package name `com.shihab.diplay.xpeng`, so it does not overwrite or upgrade `com.shihab.diplay`.
+This fork is based on upstream DiPlay 0.2.23 and adapts it for the non-BYD **2024 XPeng G9 (E38)** head unit (Android 10, 2400×1200). It has only been verified on this vehicle, so other models and firmware versions are not guaranteed. It installs beside the upstream app with the independent package name `com.shihab.diplay.xpeng`, so it does not overwrite or upgrade `com.shihab.diplay`.
 
 Changes in this fork:
 
-- **Reverse camera no longer reconnects CarPlay in split screen.** A session that starts in split screen now negotiates the full-screen canvas and declares full-screen + split-screen CarPlay view areas, starting on the split area. Entering and leaving the reverse-camera full window switches view areas instead of tearing down the session. **CarPlay in the head unit's split screen is enabled by default**; leave **Picture-in-picture and multi-window resolution** off for normal 1:2 split-screen use. With a second view area, CarPlay on Automatic dock puts the dock at the bottom; choose Driver's side to keep it there.
-- **Linear app icon and XPeng car button.** The launcher icon is a white linear screen/play glyph on a dark rounded tile, so it fits line-style car docks without the old green tile. The CarPlay vehicle button uses the XPeng logo and default title `XPENG`; legacy BYD preset labels are migrated to `XPENG`.
+- **Reverse camera no longer reconnects CarPlay in split screen.** A session that starts in split screen now negotiates the full-screen canvas and declares full-screen + split-screen CarPlay view areas, starting on the split area. Entering and leaving the reverse-camera full window switches view areas instead of tearing down the session. View-area switches apply as soon as the view has its new size and cover the old frame until the iPhone renders the new area, avoiding the flash when leaving the reverse camera. **CarPlay in the head unit's split screen is enabled by default**; leave **Picture-in-picture and multi-window resolution** off for normal 1:2 split-screen use. With a second view area, CarPlay on Automatic dock puts the dock at the bottom; choose Driver's side to keep it there.
+- **Linear dock icon and XPeng car button.** The launcher/dock icon (`ic_launcher_diplay`) is a dark rounded tile with a white linear screen/play glyph, so it stays visible in the app list while matching line-style car docks; the in-app icon (`ic_carplay`) keeps the upstream green icon. The CarPlay vehicle button uses the XPeng logo and default title `XPENG`; legacy BYD preset labels are migrated to `XPENG`.
 - **Built-in image picker fallback.** Head units without DocumentsUI/gallery now list images from MediaStore and DiPlay's external `Pictures` folder, so changing the car-button icon no longer fails silently with no system picker.
+- **Permission screen fallbacks.** Permission buttons try the standard Settings screens first, then the generic Settings/app-details screens, and show an in-app dialog instead of appearing to do nothing when a firmware has no matching activity.
+- **Updates check this fork.** About → Check for updates reads `https://api.github.com/repos/zhongdom/DiPlay/releases`; publish a release with a newer tag, an `.apk` asset and a `SHA256SUMS.txt` asset (`<sha256>  <apk filename>`) signed with the same release key.
+- **Default display preferences.** Fresh installs default to **Small CarPlay size**, **60 fps** and **100% resolution**; existing saved values are preserved. The custom resolution accepts 30–160%; values above 100% negotiate a larger CarPlay canvas and are downscaled on the head unit, so they may fall back to 100% when the hardware decoder cannot handle the enlarged stream at the selected frame rate.
 - **Bluetooth-off recovery.** When the car switches Bluetooth off, wireless reconnect retries are bounded (5 attempts) and resume automatically when Bluetooth returns, instead of retrying forever every 30 seconds.
-- **BYD-only UI and assets removed or disabled on non-BYD head units.** Built-in BYD car-brand presets/icons and the bundled `byd-hud-icons` assets were removed. BYD-only settings (advanced vehicle data, cluster map, ambient lighting, BYD/DiLink setup guide, BYD diagnostics) and runtime outputs are hidden or disabled unless the head unit reports BYD support. Shared BYD classes remain compiled for upstream compatibility but are not used on E38.
+- **BYD-only UI and assets removed or disabled on non-BYD head units.** Built-in BYD car-brand presets/icons and the bundled `byd-hud-icons` assets were removed. BYD-only settings (advanced vehicle data, cluster map, ambient lighting, BYD/DiLink setup guide, BYD diagnostics) and runtime outputs are hidden or disabled unless the head unit reports BYD support. Shared BYD classes remain compiled for upstream compatibility but are not used on this model.
 
 The release build uses `applicationIdSuffix = ".xpeng"` and requires local runtime authentication assets and a signing key; neither is committed to Git. Example local release build:
 
@@ -31,7 +30,7 @@ ANDROID_KEYSTORE_PASSWORD=... ANDROID_KEY_ALIAS=... ANDROID_KEY_PASSWORD=... \
 ./gradlew :mobile:assembleRelease
 ```
 
-Changes are covered by the existing unit tests plus added reverse-camera view-area and local-image tests. The reverse-camera path has been verified in the Android emulator and unit tests, not yet on a physical E38 reverse camera.
+Changes are covered by the existing unit tests plus added reverse-camera view-area and local-image tests. The reverse-camera path has been verified in the Android emulator and unit tests, not yet on a physical 2024 G9 reverse camera.
 
 ## 0.2.23 — public preview
 

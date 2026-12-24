@@ -15,6 +15,10 @@ import org.robolectric.annotation.Config
 class CustomResolutionPersistenceTest {
     private val context get() = RuntimeEnvironment.getApplication()
     @Before fun clearPreferences() { context.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().apply() }
+    @Test fun freshInstallDefaultsTo100Percent() {
+        assertEquals(100, AirPlayPersistence.loadDisplayScalePercent(context))
+    }
+
     @Test fun customPercentMigratesOldSettingsAndSurvivesLegacySettingsSave() {
         AirPlayPersistence.saveDisplayScaleTenths(context, 6)
         assertEquals(60, AirPlayPersistence.loadDisplayScalePercent(context))

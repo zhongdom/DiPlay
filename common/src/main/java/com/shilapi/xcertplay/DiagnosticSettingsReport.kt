@@ -16,6 +16,9 @@ internal object DiagnosticSettingsReport {
     fun lines(context: Context): List<String> = listOf(
         callSettings(context),
         "Multi-window resolution: adapt_pip_resolution=${AirPlayPersistence.loadAdaptPipResolution(context)}",
+        "System bars: hide_top_bar=${AirPlayPersistence.loadHideTopBar(context)} " +
+            "hide_bottom_bar=${AirPlayPersistence.loadHideBottomBar(context)} " +
+            "temporary_system_bars=${AirPlayPersistence.loadTemporarySystemBars(context)}",
         BydOutputSettings.clusterSongDiagnosticReport(context),
         // Whether DiPlay may turn Android Bluetooth on, and what came of it (#918).
         "Automatic Bluetooth: bluetooth_auto_on=${AirPlayPersistence.loadBluetoothAutoOn(context)}; " +

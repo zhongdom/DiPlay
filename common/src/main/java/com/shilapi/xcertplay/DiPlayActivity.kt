@@ -563,10 +563,12 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         return false
     }
     private fun openOverlayPermission() {
-        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-        if (runCatching { startActivity(intent) }.isFailure) {
-            android.widget.Toast.makeText(this, R.string.center_map_no_permission_screen, android.widget.Toast.LENGTH_LONG).show()
-        }
+        val packageUri = Uri.parse("package:$packageName")
+        openSystem(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri), listOf(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+            Intent(Settings.ACTION_SETTINGS),
+        ))
     }
 
     override fun onStart() {
@@ -1923,9 +1925,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 }, settingsButtonLayout())
             }
 
-            card.addView(button(getString(R.string.app_permissions), false) {
-                openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }, settingsButtonLayout())
+            card.addView(button(getString(R.string.app_permissions), false, ::openAppDetails), settingsButtonLayout())
 
             // Building the search index walks every section; never contact ADB for that, and never offer the
             // approval button there: it is on the page only while the car has not approved DiPlay.
@@ -3424,8 +3424,22 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         }
     }
 
-    private fun openWriteSettingsAccess() =
-        openSystem(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+    private fun openWriteSettingsAccess() {
+        val packageUri = Uri.parse("package:$packageName")
+        openSystem(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, packageUri), listOf(
+            Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
+            Intent(Settings.ACTION_SETTINGS),
+        ))
+    }
+
+    private fun openAppDetails() {
+        val packageUri = Uri.parse("package:$packageName")
+        openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri), listOf(
+            Intent(Settings.ACTION_APPLICATION_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        ))
+    }
 
     /**
      * One place for every grant DiPlay needs. Feature switches stay with their features; this page
@@ -4066,9 +4080,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         card.addView(button(chooseIphoneTitle(), !chosen) {
             choosePhone()
         }, matchButton(16, 60))
-        card.addView(button(getString(R.string.review_app_permissions), false) {
-            openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }, matchButton(12, 60))
+        card.addView(button(getString(R.string.review_app_permissions), false, ::openAppDetails), matchButton(12, 60))
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(SETTINGS_BLOCK_GAP_DP) })
     }
 
@@ -4173,9 +4185,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         section(content, getString(R.string.s_2_pair_your_iphone)) { card ->
             card.addView(label(getString(R.string.keep_bluetooth_and_wi_fi_on_your_iphone_pair_with_the_car), 16, MUTED))
             card.addView(button(chooseIphoneTitle(), false) { choosePhone() }, matchButton(12, 60))
-            card.addView(button(getString(R.string.review_app_permissions), false) {
-                openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }, matchButton(12, 60))
+            card.addView(button(getString(R.string.review_app_permissions), false, ::openAppDetails), matchButton(12, 60))
         }
         section(content, getString(R.string.s_3_connect)) { card ->
             card.addView(label(getString(R.string.return_from_car_settings_to_diplay_then_connect_accept_the), 16, MUTED))
@@ -7353,10 +7363,31 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     }
     private fun permissionHelp(title: String, body: String) {
         appDialogBuilder().setTitle(title).setMessage(body).setPositiveButton(getString(R.string.app_settings)) { _, _ ->
-            openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            openAppDetails()
         }.setNegativeButton(getString(R.string.later), null).showHomeDialog()
     }
-    private fun openSystem(intent: Intent) { runCatching { startActivity(intent) }.onFailure { toast(getString(R.string.open_this_setting_from_your_car_s_settings_app)) } }
+    private fun openSystem(intent: Intent, fallbacks: List<Intent> = emptyList()) {
+        for (candidate in listOf(intent) + fallbacks) {
+            val result = runCatching { startActivity(candidate) }
+            if (result.isSuccess) {
+                Log.i("DiPlay-Permission", "opened ${candidate.action} data=${candidate.data}")
+                return
+            }
+            Log.w("DiPlay-Permission", "could not open ${candidate.action} data=${candidate.data}",
+                result.exceptionOrNull())
+        }
+        // Some car firmwares have no matching Settings activity. A toast is easy to miss behind CarPlay, so
+        // answer the tap with a visible dialog on this window instead of leaving the button apparently dead.
+        Log.w("DiPlay-Permission", "no car Settings activity for ${intent.action}")
+        if (isFinishing || isDestroyed) return
+        runCatching {
+            appDialogBuilder()
+                .setTitle(R.string.settings_permissions)
+                .setMessage(R.string.open_this_setting_from_your_car_s_settings_app)
+                .setPositiveButton(R.string.close, null)
+                .show()
+        }.onFailure { toast(getString(R.string.open_this_setting_from_your_car_s_settings_app)) }
+    }
     private fun toast(message: String) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
 
     private fun playTestTone(streamType: Int) {

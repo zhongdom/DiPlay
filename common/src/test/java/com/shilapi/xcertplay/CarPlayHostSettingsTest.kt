@@ -528,8 +528,9 @@ class CarPlayHostSettingsTest {
         setField("clusterPresentation", null)
     }
 
-    // Advanced → Display (experimental) off, the default: a stream start and an area switch behave as on main.
-    @Test fun withoutDisplayTransitionsNoWaitingScreenStillFrameOrTouchPause() {
+    // Advanced → Display (experimental) off, the default: no waiting screen or touch pause, but a view-area
+    // switch still covers the old frame until the iPhone renders the new area.
+    @Test fun withoutDisplayTransitionsViewAreaSwitchStillCoversOldFrameWithoutTouchPause() {
         val controller = attachController()
         org.mockito.Mockito.`when`(controller.showViewArea(org.mockito.ArgumentMatchers.anyInt())).thenReturn(true)
         assertFalse(field("displayTransitions") as Boolean)
@@ -552,9 +553,10 @@ class CarPlayHostSettingsTest {
         assertEquals(true, activity.javaClass.getDeclaredMethod("applyViewArea", size.javaClass, CarPlaySessionDisplay::class.java)
             .apply { isAccessible = true }.invoke(activity, size, display))
         org.mockito.Mockito.verify(controller).showViewArea(areas.current)
-        assertEquals(View.GONE, bridge.visibility)
+        assertEquals(View.VISIBLE, bridge.visibility)
         assertFalse(field("resizeTouchSuppressed") as Boolean)
         org.mockito.Mockito.verify(controller, org.mockito.Mockito.never()).sendTouch(emptyList())
+        bridge.clear()
     }
 
     @Test fun releasingFingersAfterBarPeekCannotGenerateStrayCarPlayTouches() {

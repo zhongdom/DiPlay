@@ -19,6 +19,12 @@ import org.robolectric.shadows.ShadowAlertDialog
 class FrameRateSettingTest {
     private val activity = Robolectric.buildActivity(DiPlayActivity::class.java).get()
 
+    @Test fun freshInstallDefaultsToSixty() {
+        activity.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        assertEquals(60, AirPlayPersistence.loadFps(activity))
+    }
+
     @Test fun aRateFromTheCarPlayMenuIsShownAndThirtyCanBeChosenFromIt() {
         AirPlayPersistence.saveFps(activity, 45)
         val row = row()

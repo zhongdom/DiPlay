@@ -35,6 +35,12 @@ class UpdateClientTest {
     }
 
     @Test
+    fun releaseLookupUsesThePersonalFork() {
+        assertEquals("https://api.github.com/repos/zhongdom/DiPlay/releases?per_page=3",
+            UpdateClient.RELEASES_URL)
+    }
+
+    @Test
     fun fetchTextReturnsTheBody() {
         val body = "[{\"tag_name\": \"v0.2.14\"}]"
         server.createContext("/releases") { exchange ->

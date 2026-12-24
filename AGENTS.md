@@ -84,3 +84,11 @@ Spacing, size and shape in the Settings screen MUST come from one place.
    `AdaptiveSettingsUiTest.overviewLinksToEveryOtherCategory` checks this.
 5. A layout change MUST include compact and full screenshots with a large font scale.
    Add an Arabic (right-to-left) screenshot when the change touches row alignment.
+
+## Packaging APKs
+
+When producing an APK for the user, include the build time in the delivered file name using local
+time (`yyyyMMdd-HHmmss`), for example
+`DiPlay-0.2.23-xpeng-release-20261225-183000.apk`. Keep the Gradle output path unchanged, copy the
+built APK to a new timestamped name, and report the exact timestamped path. Do not overwrite an
+earlier timestamped package.
