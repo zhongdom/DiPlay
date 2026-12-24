@@ -8,6 +8,29 @@
 
 [下载与中文网站](https://shihabal3amri.github.io/DiPlay/zh-Hans/) · [0.2.23 版本](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.2.23) · [完整说明](README.md) · [报告问题](https://github.com/shihabal3amri/DiPlay/issues/new/choose)
 
+## 个人分支说明 — 小鹏 E38
+
+本分支基于上游 DiPlay 0.2.23，针对非比亚迪的 **小鹏 E38** 车机（Android 10，2400×1200）做了适配，使用独立包名 `com.shihab.diplay.xpeng`，不会覆盖或升级原版 `com.shihab.diplay`。
+
+本分支改动：
+
+- **分屏倒车不再重连 CarPlay**：分屏启动时会按全屏画布协商并声明“全屏 + 分屏”两个 CarPlay view area，初始停在分屏区域；倒车影像把 DiPlay 临时切到全屏时只切换 view area，不再 teardown 重连。**“分屏中的 CarPlay”默认开启**；普通 1:2 分屏使用建议关闭“画中画与分屏自适应”。声明第二个 view area 后，Dock 为 Automatic 时 CarPlay 会把 Dock 放到屏幕底部，想保持驾驶侧请改选 Driver's side。
+- **线性应用图标和 XPeng 车辆按钮**：启动图标改为深色圆角底 + 白色线性屏幕/播放图形，适配线性风格车机 Docker；CarPlay 车辆按钮使用 XPeng 图标，默认名称改为 `XPENG`，旧的 BYD 预设名称会自动迁移。
+- **内置图片选择回退**：没有系统 DocumentsUI／图库的车机，点“选择图片”时改为列出 MediaStore 图片和 DiPlay 外部 `Pictures` 目录中的图片，不再出现点击无反应。
+- **蓝牙关闭后的恢复**：车机关闭蓝牙导致无线连接失败时，最多重试 5 次后停止；蓝牙重新打开时自动恢复，不再每 30 秒无限重试。
+- **非 BYD 车机移除/关闭 BYD 专属内容**：删除内置 BYD 车标预设图标和 `byd-hud-icons` 资源；在非 BYD 车机上隐藏 BYD 车辆数据、仪表地图、氛围灯、DiLink 设置向导和 BYD 诊断段，并关闭对应的运行时输出。底层共享 BYD 类仍保留以兼容上游，但在 E38 上不会启用。
+
+Release 构建使用 `applicationIdSuffix = ".xpeng"`，需要本地认证材料与签名密钥，二者均不进入 Git。示例：
+
+```sh
+DIPLAY_AUTH_ASSETS_DIR="$PWD/runtime-assets" \
+ANDROID_KEYSTORE_PATH="$PWD/runtime-keys/diplay-xpeng-release.jks" \
+ANDROID_KEYSTORE_PASSWORD=... ANDROID_KEY_ALIAS=... ANDROID_KEY_PASSWORD=... \
+./gradlew :mobile:assembleRelease
+```
+
+已增加倒车 view area 和内置图片选择测试；倒车路径目前只在 Android 模拟器和单测中验证，尚未在 E38 实车倒车影像上验证。
+
 ## 0.2.23 — 公开预览版
 
 请安装在允许 APK 安装的 Android 7.0+（API 24+）车机上；Android 7.0–8.1 上的有线 CarPlay 已在一台实车上确认，无线连接尚未经实车验证。无需越狱、转接盒、账户或认证服务器。有线及无线核心连接不要求 ADB；可选车辆数据及车辆控制需要支持的固件和已授权网络 ADB。

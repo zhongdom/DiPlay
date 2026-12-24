@@ -441,7 +441,9 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         refreshAppearance()
         rememberLaunchAppearance()
         languagePreferenceAtCreate = AppLocale.preference(this)
-        com.shilapi.xcertplay.hud.BydNavigationOutputs.onAppOpened(applicationContext)
+        if (BydOutputSettings.available(applicationContext)) {
+            com.shilapi.xcertplay.hud.BydNavigationOutputs.onAppOpened(applicationContext)
+        }
         // A previous run may have been killed while it held the cluster projection; hand it back
         // before showing anything, so the cluster is not left on DiPlay's last frame.
         GeelyClusterProjection.releaseStale(applicationContext)
@@ -472,8 +474,10 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             handler.post { if (!carPlayAlreadyOpen()) connect(true, automatic = true) }
         }
         page = savedInstanceState?.getString("page") ?: requestedPage(intent)
-            ?: if (setupError == null && SetupGuide.shouldOpenOnLaunch(SetupGuide.seen(this),
+            ?: if (setupError == null && BydOutputSettings.available(this) &&
+                SetupGuide.shouldOpenOnLaunch(SetupGuide.seen(this),
                     DiPlayPreferences.phoneAddress(this) != null)) "setup" else "home"
+        if (page == "setup" && !BydOutputSettings.available(this)) page = "home"
         render()
         scheduleAutomaticVehicleValidation()
         handleWirelessRecovery()
@@ -1320,11 +1324,13 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         renderedReadiness = null
         refreshReadiness()
         content.addView(readiness, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(SETTINGS_BLOCK_GAP_DP) })
-        val guideButton = button(getString(R.string.setup_guide), false) { openSetupGuide(fromSettings = true) }
-        content.addView(guideButton, settingsButtonLayout(bottomMarginDp = NOTE_ATTACH_GAP_DP))
-        content.addView(label(getString(R.string.setup_guide_description), 14, MUTED).apply {
-            setPadding(0, 0, 0, dp(20))
-        })
+        if (BydOutputSettings.available(this)) {
+            val guideButton = button(getString(R.string.setup_guide), false) { openSetupGuide(fromSettings = true) }
+            content.addView(guideButton, settingsButtonLayout(bottomMarginDp = NOTE_ATTACH_GAP_DP))
+            content.addView(label(getString(R.string.setup_guide_description), 14, MUTED).apply {
+                setPadding(0, 0, 0, dp(20))
+            })
+        }
 
         val destinations = listOf(
             SettingsCategory.CONNECTION to R.string.settings_connection_summary,
@@ -1518,12 +1524,6 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     private fun navigationSettings(content: LinearLayout) {
         settingsPageTitle(content, getString(R.string.settings_navigation), getString(R.string.settings_navigation_summary))
         renderSections(content, SettingsInformationArchitecture.sectionsByCategory.getValue(SettingsCategory.NAVIGATION))
-        // The BYD card is hidden without its receiver; say so instead of leaving a gap.
-        if (!BydOutputSettings.available(this)) {
-            content.addView(label(getString(R.string.settings_byd_navigation_unavailable), 15, MUTED).apply {
-                setPadding(dp(4), 0, dp(4), dp(SETTINGS_BLOCK_GAP_DP))
-            })
-        }
     }
 
     private fun vehicleSettings(content: LinearLayout) {
@@ -1829,6 +1829,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     }
 
     private fun advancedVehicleDataSettings(content: LinearLayout) {
+        if (!BydOutputSettings.available(this)) return
         section(content, getString(R.string.settings_vehicle), R.drawable.ic_dp_car) { card ->
             card.addView(button(getString(if (bydVehicleAdvancedExpanded)
                 R.string.hide_advanced_vehicle_data else R.string.advanced_vehicle_data), false) {
@@ -2449,15 +2450,17 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             getString(R.string.settings_navigation_wheel_volume), R.drawable.ic_dp_audio) { card ->
             navigationWheelControls(card)
         }
-        filteredSection(content, SettingsSection.AMBIENT_LIGHTING,
-            getString(R.string.settings_ambient_title), R.drawable.ic_dp_ambient_lighting) { card ->
-            card.addView(button(ambientConfigurationLabel(AmbientMusicSettings.load(this)), false) {
-                showAmbientConfiguration()
-            }, settingsButtonLayout())
-            carRhythmControl(card)
-            toggle(card, getString(R.string.settings_ambient_car_rhythm_feed),
-                getString(R.string.settings_ambient_car_rhythm_feed_description), AmbientMusicSettings.load(this).carRhythmFeed) { on ->
-                AmbientMusicSettings.save(this, AmbientMusicSettings.load(this).copy(carRhythmFeed = on))
+        if (BydOutputSettings.available(this)) {
+            filteredSection(content, SettingsSection.AMBIENT_LIGHTING,
+                getString(R.string.settings_ambient_title), R.drawable.ic_dp_ambient_lighting) { card ->
+                card.addView(button(ambientConfigurationLabel(AmbientMusicSettings.load(this)), false) {
+                    showAmbientConfiguration()
+                }, settingsButtonLayout())
+                carRhythmControl(card)
+                toggle(card, getString(R.string.settings_ambient_car_rhythm_feed),
+                    getString(R.string.settings_ambient_car_rhythm_feed_description), AmbientMusicSettings.load(this).carRhythmFeed) { on ->
+                    AmbientMusicSettings.save(this, AmbientMusicSettings.load(this).copy(carRhythmFeed = on))
+                }
             }
         }
         filteredSection(content, SettingsSection.LOCATION,
@@ -2490,7 +2493,9 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                     else getString(R.string.center_map_overlay_missing, packageName), 14, if (overlay) MUTED else WARNING))
             }
         }
-        // Cluster video does not require a BYD navigation broadcast receiver.
+        // Cluster video does not require a BYD navigation broadcast receiver, but other head units'
+        // virtual cluster cards are not part of this non-BY D build.
+        if (BydOutputSettings.available(this) || GeelyClusterDisplay.supported()) {
         filteredSection(content, SettingsSection.CLUSTER_MAP,
             getString(R.string.carplay_map_on_instrument_cluster_experimental), R.drawable.ic_dp_dashboard) { card ->
             // DiLink 3 makes its own dashboard display; either DiLink 4 route stops that, so offer them only to
@@ -2870,6 +2875,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                     }
                 }
             }
+        }
         }
         // FCE head units show this card for their cluster's navigation view, which has its own opt-in.
         val bydNavigation = BydOutputSettings.available(this)
@@ -6588,23 +6594,17 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         val text = column()
         text.addView(label(getString(R.string.car_button_icon), 18, TEXT, true))
         text.addView(label(
-            if (custom != null) getString(R.string.car_button_icon_custom) else getString(badge.labelRes),
+            if (custom != null) getString(R.string.car_button_icon_custom) else AirPlayPersistence.DEFAULT_OEM_LABEL,
             14, MUTED,
         ).apply { setPadding(0, dp(6), 0, 0) })
         preview.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         parent.addView(preview)
-        // Brand badge row sits above "Choose image" so the preset picks the badge before a custom image.
-        val brandTitle = getString(R.string.settings_car_brand_title)
-        parent.addView(button("$brandTitle · ${getString(badge.labelRes)}", false) {
-            showCarBrandPicker(badge)
-        }, settingsButtonLayout())
-        parent.addView(choiceNote(getString(R.string.settings_car_brand_summary)))
         parent.addView(button(getString(R.string.choose_image), false) {
             launchCarButtonImagePicker(
                 openDocument = { iconDocumentPicker.launch(arrayOf("image/*")) },
                 getContent = { iconPicker.launch("image/*") },
                 documentPickerIsSystem = documentPickerIsSystem(),
-            ).onFailure { toast(getString(R.string.this_head_unit_has_no_image_picker)) }
+            ).onFailure { openLocalImagePicker() }
         }, settingsButtonLayout())
         if (custom != null) parent.addView(button(getString(R.string.settings_car_brand_reset_image), false) {
             AirPlayPersistence.clearCustomAirPlayIcon(this)
@@ -6632,58 +6632,22 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         parent.addView(label(getString(R.string.car_button_description), 14, MUTED))
     }
 
-    private fun showCarBrandPicker(current: CarBrandBadge) {
-        var pending = current
-        val checkedIndex = CarBrandBadge.entries.indexOf(current)
-        val dialog = appDialogBuilder().setTitle(getString(R.string.settings_car_brand_title))
-            .setSingleChoiceItems(carBrandAdapter(), checkedIndex) { _, index ->
-                pending = CarBrandBadge.entries[index]
-            }
-            .setPositiveButton(getString(R.string.save)) { _, _ ->
-                // Match choice(): saving without changing the selection does nothing.
-                if (pending == current) return@setPositiveButton
-                AirPlayPersistence.saveCarBrand(this, pending.key)
-                // The name is only replaced while it is still the default or a name a previous badge
-                // wrote. A name the user typed stays untouched.
-                val currentName = AirPlayPersistence.loadOemLabel(this)
-                if (currentName == AirPlayPersistence.DEFAULT_OEM_LABEL ||
-                    CarBrandBadge.entries.filter { it != pending }.any { badgeName(it) == currentName }
-                ) {
-                    AirPlayPersistence.saveOemLabel(this, badgeName(pending))
-                }
-                // Drop the gallery image so the new badge shows through.
-                AirPlayPersistence.clearCustomAirPlayIcon(this)
-                refreshCarButton()
-                carButtonSaved()
-            }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .create()
-        dialog.prepareSingleChoiceRows()
-        dialog.show()
+    private fun openLocalImagePicker() {
+        val permission = imageReadPermission()
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            localImagePermission.launch(permission)
+            return
+        }
+        showLocalImagePicker(this, ::cropIcon) {
+            toast(getString(R.string.this_head_unit_has_no_image_picker))
+        }
     }
 
-    // The default badge keeps the literal "BYD" label rather than its settings description.
-    private fun badgeName(badge: CarBrandBadge): String =
-        if (badge == CarBrandBadge.DEFAULT) AirPlayPersistence.DEFAULT_OEM_LABEL
-        else getString(badge.labelRes)
-
-    private fun carBrandAdapter(): ListAdapter = object : ArrayAdapter<CarBrandBadge>(
-        appDialogContext(),
-        android.R.layout.simple_list_item_single_choice,
-        android.R.id.text1,
-        CarBrandBadge.entries,
-    ) {
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = super.getView(position, convertView, parent) as CheckedTextView
-            val badge = getItem(position)!!
-            view.text = getString(badge.labelRes)
-            val icon = BitmapDrawable(
-                resources,
-                BitmapFactory.decodeResource(resources, badge.iconRawRes),
-            ).apply { setBounds(0, 0, dp(28), dp(28)) }
-            view.setCompoundDrawablesRelative(icon, null, null, null)
-            view.compoundDrawablePadding = dp(16)
-            return view
+    private val localImagePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            openLocalImagePicker()
+        } else {
+            toast(getString(R.string.this_head_unit_has_no_image_picker))
         }
     }
 
@@ -7280,32 +7244,34 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         AdbClusterRouter.report(appContext).lineSequence().forEach { line ->
             DiagnosticRedactor.redact(line)?.let { appendLine(it) }
         }
-        appendLine()
-        appendLine("--- Standalone HUD compatibility ---")
-        appendLine(BydOutputSettings.standaloneHudDiagnosticReport(appContext))
-        appendLine()
-        appendLine("--- BYD vehicle-data probe ---")
-        appendLine(
-            "mode=${if (BydOutputSettings.legacyVehicleProbe(appContext)) "legacy-probe" else "default"} " +
-                "switches location=${AirPlayPersistence.loadLocationReportingEnabled(appContext)} " +
-                "battery=${BydOutputSettings.batteryToIphone(appContext)} " +
-                "wheelSpeed=${BydOutputSettings.wheelSpeedToIphone(appContext)} " +
-                "parkedVideo=${BydOutputSettings.videoWhileParked(appContext)}",
-        )
-        val bydCapabilities = BydVehicleFieldStore.load(appContext)
-        if (bydCapabilities == null) {
-            appendLine("no saved successful probe")
-        } else {
+        if (BydOutputSettings.available(appContext)) {
+            appendLine()
+            appendLine("--- Standalone HUD compatibility ---")
+            appendLine(BydOutputSettings.standaloneHudDiagnosticReport(appContext))
+            appendLine()
+            appendLine("--- BYD vehicle-data probe ---")
             appendLine(
-                "catalog=${bydCapabilities.catalogAvailable} detectedAt=${bydCapabilities.detectedAtMillis} " +
-                    "savedFirmware=${bydCapabilities.firmwareKey} " +
-                    "currentFirmware=${BydVehicleFieldStore.firmwareKey()}",
+                "mode=${if (BydOutputSettings.legacyVehicleProbe(appContext)) "legacy-probe" else "default"} " +
+                    "switches location=${AirPlayPersistence.loadLocationReportingEnabled(appContext)} " +
+                    "battery=${BydOutputSettings.batteryToIphone(appContext)} " +
+                    "wheelSpeed=${BydOutputSettings.wheelSpeedToIphone(appContext)} " +
+                    "parkedVideo=${BydOutputSettings.videoWhileParked(appContext)}",
             )
-            for (field in BydVehicleField.entries) {
-                val probe = bydCapabilities.result(field)
-                appendLine("${field.name}: supported=${probe.supported} " +
-                    (probe.address?.let { "tx=${it.transaction} dev=${it.device} fid=${it.fid} source=${it.source}" }
-                        ?: "address=none"))
+            val bydCapabilities = BydVehicleFieldStore.load(appContext)
+            if (bydCapabilities == null) {
+                appendLine("no saved successful probe")
+            } else {
+                appendLine(
+                    "catalog=${bydCapabilities.catalogAvailable} detectedAt=${bydCapabilities.detectedAtMillis} " +
+                        "savedFirmware=${bydCapabilities.firmwareKey} " +
+                        "currentFirmware=${BydVehicleFieldStore.firmwareKey()}",
+                )
+                for (field in BydVehicleField.entries) {
+                    val probe = bydCapabilities.result(field)
+                    appendLine("${field.name}: supported=${probe.supported} " +
+                        (probe.address?.let { "tx=${it.transaction} dev=${it.device} fid=${it.fid} source=${it.source}" }
+                            ?: "address=none"))
+                }
             }
         }
         appendLine()

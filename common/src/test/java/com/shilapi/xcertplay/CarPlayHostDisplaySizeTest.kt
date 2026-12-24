@@ -239,6 +239,36 @@ class CarPlayHostDisplaySizeTest {
         assertTrue(restartLog(), restartLog().contains("(rotation 1 -> 0)"))
     }
 
+    @Test @Config(qualifiers = "w2400dp-h1200dp-land-mdpi")
+    fun aReverseCameraFullWindowInASplitStartedSessionSwitchesViewAreasWithoutReconnecting() {
+        val areas = CarPlayViewAreas.build(2400, 1200, CarPlayDock.AUTOMATIC,
+            1532f / 2400 to 1013f / 1200)!!
+        val full = areas.current
+        val split = areas.index(CarPlayViewAreas.Kind.SPLIT_SCREEN, false, null)!!
+        areas.use(split)
+        val controller = org.mockito.Mockito.mock(CarPlayController::class.java)
+        org.mockito.Mockito.`when`(controller.showViewArea(org.mockito.ArgumentMatchers.anyInt())).thenReturn(true)
+        setField("controller", controller)
+        val display = CarPlaySessionDisplay(2400, 1200, invoke("displayRotation") as Int, true, true, 2400, 1200, areas)
+        setField("activeDisplaySize", size(1532, 1013))
+        setField("sessionDisplay", display)
+        shadowOf(activity).setInMultiWindowMode(true)
+
+        applySize(2400, 1200)
+
+        org.mockito.Mockito.verify(controller).showViewArea(full)
+        assertEquals(full, areas.current)
+        assertEquals(size(2400, 1200), getField("activeDisplaySize"))
+        assertEquals(0, getField("restartGeneration"))
+
+        applySize(1532, 1013)
+
+        org.mockito.Mockito.verify(controller).showViewArea(split)
+        assertEquals(split, areas.current)
+        assertEquals(size(1532, 1013), getField("activeDisplaySize"))
+        assertEquals(0, getField("restartGeneration"))
+    }
+
     @Test fun rotationIsHandledEvenIfTheViewSizeIsUnchanged() {
         startSession(rotation = Surface.ROTATION_180)
         scheduleSize(1920, 990)

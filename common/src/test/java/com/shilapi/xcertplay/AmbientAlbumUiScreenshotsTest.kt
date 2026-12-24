@@ -54,6 +54,7 @@ class AmbientAlbumUiScreenshotsTest {
                 fontScale = 1.5f
             }, app.resources.displayMetrics)
             val activity = Robolectric.buildActivity(DiPlayActivity::class.java).get()
+            installBydCarSettings(activity)
             activity.applicationInfo.flags = activity.applicationInfo.flags or ApplicationInfo.FLAG_SUPPORTS_RTL
             activity.setTheme(android.R.style.Theme_Material_NoActionBar)
             ReflectionHelpers.setField(activity, "page", "settings")

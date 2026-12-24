@@ -101,6 +101,7 @@ class SettingsButtonSizingTest {
     }
 
     private fun verifyOverviewButtonsInPalette(screen: DiPlayActivity, palette: DiPlayPalette) {
+        installBydCarSettings(screen)
         for (setupError in listOf(null, screen.getString(R.string.setup_needs_attention))) {
             ReflectionHelpers.setField(screen, "setupError", setupError)
             val content = LinearLayout(screen).apply { orientation = LinearLayout.VERTICAL }

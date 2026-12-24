@@ -43,6 +43,7 @@ android {
             versionNameSuffix = "-hud-test"
         }
         release {
+            applicationIdSuffix = ".xpeng"
             optimization {
                 enable = false
             }

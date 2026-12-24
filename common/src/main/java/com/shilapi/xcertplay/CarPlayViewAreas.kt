@@ -55,6 +55,13 @@ class CarPlayViewAreas private constructor(
      */
     fun indexFor(width: Int, height: Int, splitScreen: Boolean, portrait: Boolean = slots[current].portrait): Int? {
         val edge = areas[current].dockEdge
+        val full = index(Kind.FULL_SCREEN, portrait, edge)
+        // Some head units keep reporting multi-window while a reversing camera gives DiPlay the whole
+        // screen. That window is the full area even if its shape is close to a split area too.
+        if (full != null) {
+            val fullArea = areas[full]
+            if (width >= fullArea.width - 2 && height >= fullArea.height - 2) return full
+        }
         // 从同方向多档历史中选择形状最接近的区域。
         val split = areas.indices.filter {
             slots[it].kind == Kind.SPLIT_SCREEN && slots[it].portrait == portrait && areas[it].dockEdge == edge
@@ -62,7 +69,7 @@ class CarPlayViewAreas private constructor(
             abs(ln(areas[it].width.toDouble() / areas[it].height / (width.toDouble() / height)))
         }
         if (splitScreen && split != null) return split
-        return index(Kind.FULL_SCREEN, portrait, edge)
+        return full
     }
 
     /**
@@ -217,7 +224,7 @@ object SplitScreenSettings {
     private const val PREFS = "diplay_split_screen"
     private const val KEY_ENABLED = "enabled"
 
-    fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
+    fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) = prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
 

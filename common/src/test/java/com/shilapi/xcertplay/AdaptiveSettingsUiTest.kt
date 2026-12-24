@@ -739,12 +739,10 @@ class AdaptiveSettingsUiTest {
         // The title sits inside the text column, which sits inside the icon preview row.
         val preview = iconTitle.parent.parent as LinearLayout
         val card = preview.parent as LinearLayout
-        // The first button after the preview is now the "Car brand badge · …" row.
+        // The first button after the preview is the "Choose image" action.
         val firstButton = (card.indexOfChild(preview) + 1 until card.childCount)
             .map { card.getChildAt(it) }.first { it is android.widget.Button } as android.widget.Button
-        assertTrue(
-            firstButton.text.startsWith(screen.getString(R.string.settings_car_brand_title)),
-        )
+        assertEquals(screen.getString(R.string.choose_image), firstButton.text.toString())
 
         // The gap between the preview row and its button is carried by the preview row.
         assertEquals(Math.round(12 * screen.resources.displayMetrics.density),
@@ -853,8 +851,8 @@ class AdaptiveSettingsUiTest {
             .performClick()
 
         assertTrue(texts(screen).any { it.text == screen.getString(R.string.settings_advanced_caution_title) })
-        assertTrue(texts(screen).any { it.text == screen.getString(R.string.carplay_map_on_instrument_cluster_experimental) })
-        assertTrue(texts(screen).any { it.text == screen.getString(R.string.advanced_vehicle_data) })
+        assertFalse(texts(screen).any { it.text == screen.getString(R.string.carplay_map_on_instrument_cluster_experimental) })
+        assertFalse(texts(screen).any { it.text == screen.getString(R.string.advanced_vehicle_data) })
         assertFalse(texts(screen).any { it.text == screen.getString(R.string.automatic_connection) })
         assertFalse(texts(screen).any { it.text == screen.getString(R.string.display_and_performance) })
         assertFalse(texts(screen).any { it.text == screen.getString(R.string.audio_routing) })
@@ -930,7 +928,7 @@ class AdaptiveSettingsUiTest {
         assertTrue(text(R.string.settings_navigation_wheel_volume) in advanced)
         assertFalse(text(R.string.settings_navigation_wheel_volume) in audio)
         assertFalse(text(R.string.settings_navigation_wheel_volume) in vehicle)
-        assertTrue(text(R.string.settings_ambient_title) in advanced)
+        assertFalse(text(R.string.settings_ambient_title) in advanced)
         assertFalse(text(R.string.settings_ambient_title) in audio)
         assertFalse(text(R.string.settings_ambient_title) in vehicle)
         assertFalse(text(R.string.settings_ambient_title) in display)

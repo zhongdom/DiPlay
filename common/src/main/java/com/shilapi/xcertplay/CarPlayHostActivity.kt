@@ -221,10 +221,13 @@ open class CarPlayHostActivity : ComponentActivity() {
             hardwareVersion = "1.0",
             carPlayUsbInterfaceNumber = 3,
             locationInformationEnabled = locationReportingEnabled,
-            vehicleStatusEnabled = com.shilapi.xcertplay.hud.BydOutputSettings.batteryToIphoneActive(this),
+            vehicleStatusEnabled = com.shilapi.xcertplay.hud.BydOutputSettings.available(this) &&
+                com.shilapi.xcertplay.hud.BydOutputSettings.batteryToIphoneActive(this),
             chargingConnectors = com.shilapi.xcertplay.hud.BydOutputSettings.chargingConnectors(this),
             vehicleSpeedEnabled = locationReportingEnabled &&
-                (com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) || EcarxWheelSpeed.present()),
+                ((com.shilapi.xcertplay.hud.BydOutputSettings.available(this) &&
+                    com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this)) ||
+                    EcarxWheelSpeed.present()),
         ),
         label = "DiPlay",
         hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
@@ -323,6 +326,25 @@ open class CarPlayHostActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.GetContent(), ::cropSelectedImage)
     private val imageDocumentPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument(), ::cropSelectedImage)
+    private val localImagePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            openLocalImagePicker()
+        } else {
+            android.widget.Toast.makeText(this, getString(R.string.this_head_unit_has_no_image_picker),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun openLocalImagePicker() {
+        val permission = imageReadPermission()
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            localImagePermission.launch(permission)
+            return
+        }
+        showLocalImagePicker(this, ::cropSelectedImage) {
+            android.widget.Toast.makeText(this, getString(R.string.this_head_unit_has_no_image_picker),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     private fun cropSelectedImage(uri: Uri?) {
         if (uri == null) {
             externalActivityInProgress = false
@@ -694,9 +716,21 @@ open class CarPlayHostActivity : ComponentActivity() {
     // turning on then runs it at once, instead of after a back-off of up to 30 s.
     private var pendingReconnect: Runnable? = null
     private var reconnectWaitsForBluetooth = false
+    private var bluetoothOffPending = false
     private val bluetoothOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) != BluetoothAdapter.STATE_ON) return
+            if (bluetoothOffPending) {
+                bluetoothOffPending = false
+                if (startupRetryStopped) {
+                    appendLog("Bluetooth turned on; restarting stopped connection")
+                    startupRetryBudget.manualRetry()
+                    startupRetryStopped = false
+                    startupRetryButton?.visibility = View.GONE
+                    restartCarPlay("Bluetooth turned on")
+                    return
+                }
+            }
             val retry = pendingReconnect ?: return
             if (!reconnectScheduled || !reconnectWaitsForBluetooth) return
             appendLog("Bluetooth turned on; retrying now")
@@ -4370,10 +4404,8 @@ open class CarPlayHostActivity : ComponentActivity() {
                         documentPickerIsSystem = documentPickerIsSystem(),
                     ).onFailure {
                         externalActivityInProgress = false
-                        appendLog("No image picker: ${it.javaClass.simpleName}")
-                        android.widget.Toast.makeText(this@CarPlayHostActivity,
-                            getString(R.string.this_head_unit_has_no_image_picker),
-                            android.widget.Toast.LENGTH_LONG).show()
+                        appendLog("No image picker: ${it.javaClass.simpleName}; using in-app image picker")
+                        openLocalImagePicker()
                     }
                 }
             },
@@ -5271,7 +5303,9 @@ open class CarPlayHostActivity : ComponentActivity() {
             "Decoder capability query failed error=${error.javaClass.simpleName}")
     }
 
-    private fun createAirPlayConfig(size: DisplaySize): AirPlayConfig {
+    private fun createAirPlayConfig(size: DisplaySize): AirPlayConfig = createAirPlayConfig(size, size)
+
+    private fun createAirPlayConfig(size: DisplaySize, windowSize: DisplaySize): AirPlayConfig {
         // The home settings page can change the name while this host stays alive.
         if (!menuOpen) oemLabel = AirPlayPersistence.loadOemLabel(this)
         val alignedSize = evenDisplaySize(size)
@@ -5364,9 +5398,11 @@ open class CarPlayHostActivity : ComponentActivity() {
             useIphoneCornerMask = nativeMasks,
         )
         // A fixed dock, split-screen support or a turning screen declares several areas the car switches
-        // between live. A session that starts in split screen sizes its canvas to that window, so it keeps
-        // the plain canvas and one area for it.
+        // between live. A session that starts in split screen normally sizes its canvas to that window;
+        // when split-screen support is on it negotiates the full window and starts on the split area, so a
+        // reversing camera that temporarily gives DiPlay the whole screen switches view area without reconnecting.
         val inSplitScreen = isMultiWindowActive()
+        val startingInSplitWithAreas = inSplitScreen && SplitScreenSettings.enabled(this)
         displayTransitions = DisplayTransitionSettings.enabled(this)
         if (displayTransitions) appendLog("Display transitions (experimental) on: waiting screen, split sizes, window-change still")
         val dock = CarPlayDock.load(this).also { sessionDock = it }
@@ -5375,6 +5411,19 @@ open class CarPlayHostActivity : ComponentActivity() {
         val screen = android.util.DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) }
         val screenLong = maxOf(screen.widthPixels, screen.heightPixels)
         val screenShort = minOf(screen.widthPixels, screen.heightPixels)
+        // Only the actual split window updates the remembered split size. Starting while a reversing
+        // camera gives DiPlay the whole screen keeps the split window learned from the previous session.
+        if (inSplitScreen && SplitScreenSettings.enabled(this) && windowSize != size &&
+            screenLong > 0 && screenShort > 0) {
+            val splitPortrait = screen.heightPixels > screen.widthPixels
+            if (splitPortrait) {
+                SplitScreenSettings.saveWindow(this, true,
+                    windowSize.width.toFloat() / screenShort, windowSize.height.toFloat() / screenLong)
+            } else {
+                SplitScreenSettings.saveWindow(this, false,
+                    windowSize.width.toFloat() / screenLong, windowSize.height.toFloat() / screenShort)
+            }
+        }
         val (landscapeWindow, portraitWindow) = CarPlayRotation.turnedWindows(size.width, size.height,
             screen.widthPixels, screen.heightPixels)
         // Before DiPlay has seen a split window, expect one from the screen, its bars and Android's divider.
@@ -5383,7 +5432,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         val divider = (systemDimension("docked_stack_divider_thickness") -
             2 * systemDimension("docked_stack_divider_insets")).coerceAtLeast(0)
         val splitWindow: (Boolean) -> Pair<Float, Float>? = { portrait ->
-            if (SplitScreenSettings.enabled(this) && !inSplitScreen) {
+            if (SplitScreenSettings.enabled(this) && (!inSplitScreen || startingInSplitWithAreas)) {
                 val window = if (portrait) portraitWindow else landscapeWindow
                 val expected = SplitScreenSettings.expectedWindow(portrait, screenLong, screenShort,
                     statusBar, navigationBar, divider)
@@ -5394,7 +5443,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         }
         // With the display transitions on, the split sizes seen before are declared too (three per orientation).
         val splitHistory: (Boolean) -> List<Pair<Float, Float>> = { portrait ->
-            if (!displayTransitions || !SplitScreenSettings.enabled(this) || inSplitScreen) emptyList() else {
+            if (!displayTransitions || !SplitScreenSettings.enabled(this)) emptyList() else {
                 val window = if (portrait) portraitWindow else landscapeWindow
                 SplitScreenSettings.history(this, portrait).map {
                     SplitScreenSettings.ofWindow(it, if (portrait) screenShort else screenLong,
@@ -5430,10 +5479,20 @@ open class CarPlayHostActivity : ComponentActivity() {
             ), dock, splitWindow, startPortrait = size.height > size.width, sidePanel = SidePanelSettings.enabled(this),
                 rightHandDrive = rightHandDrive, splitWindowHistory = splitHistory)
         }
+        if (startingInSplitWithAreas && viewAreas != null) {
+            val splitPortrait = screen.heightPixels > screen.widthPixels
+            val splitIndex = viewAreas.indexFor(windowSize.width, windowSize.height, splitScreen = true, portrait = splitPortrait)
+            if (splitIndex != null && viewAreas.kindOf(splitIndex) == CarPlayViewAreas.Kind.SPLIT_SCREEN) {
+                viewAreas.use(splitIndex)
+            }
+        }
         pendingViewAreas = viewAreas
         val declared = if (viewAreas == null) canvas else canvas.copy(viewAreas = viewAreas.areas, initialViewArea = viewAreas.current)
         if (square != null) appendLog("Turning screen: square canvas ${square}x$square, areas ${viewAreas?.areas}")
-        if (SplitScreenSettings.enabled(this) && !inSplitScreen) {
+        if (startingInSplitWithAreas) {
+            appendLog("Split screen session: canvas=${size.width}x${size.height} window=${windowSize.width}x${windowSize.height} " +
+                "initialArea=${viewAreas?.current} areas=${viewAreas?.areas}")
+        } else if (SplitScreenSettings.enabled(this) && !inSplitScreen) {
             appendLog("Split screen expected from status bar=$statusBar navigation bar=$navigationBar divider=$divider px")
         }
         val requestSummary = "Display request selected=${CarPlayUiScale.label(requestedPercent)} percent=$requestedPercent " +
@@ -5559,7 +5618,7 @@ open class CarPlayHostActivity : ComponentActivity() {
                 preview.setImageBitmap(bitmap)
                 // Share the exact settings-vehicle wording: "Custom icon", else the badge's own label.
                 iconStatusView?.text =
-                    if (isCustom) getString(R.string.car_button_icon_custom) else getString(badge.labelRes)
+                    if (isCustom) getString(R.string.car_button_icon_custom) else AirPlayPersistence.DEFAULT_OEM_LABEL
             }
         }
     }
@@ -6070,12 +6129,35 @@ open class CarPlayHostActivity : ComponentActivity() {
         return true
     }
 
+    /** Full-screen window to negotiate while DiPlay starts in split screen, so view areas can cover both. */
+    private fun splitFullWindowSize(splitSize: DisplaySize): DisplaySize {
+        val screen = android.util.DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) }
+        val screenPortrait = screen.heightPixels > screen.widthPixels
+        val maxPortrait = maximumDetectedHeightPixels > maximumDetectedWidthPixels
+        if (maximumDetectedWidthPixels >= splitSize.width && maximumDetectedHeightPixels >= splitSize.height &&
+            (maximumDetectedWidthPixels > splitSize.width || maximumDetectedHeightPixels > splitSize.height) &&
+            maxPortrait == screenPortrait) {
+            return DisplaySize(maximumDetectedWidthPixels, maximumDetectedHeightPixels)
+        }
+        var width = screen.widthPixels
+        var height = screen.heightPixels
+        val top = if (hideTopBar) 0 else systemDimension("status_bar_height")
+        val bottom = if (hideBottomBar) 0 else systemDimension("navigation_bar_height")
+        // Keep the full estimate at least as large as the current split window when bars are unusual.
+        if (width > splitSize.width && height > splitSize.height) {
+            if (top > 0 && height - top >= splitSize.height) height -= top
+            if (bottom > 0 && height - bottom >= splitSize.height) height -= bottom
+        }
+        return DisplaySize(width.coerceAtLeast(splitSize.width), height.coerceAtLeast(splitSize.height))
+    }
+
     private fun startCarPlay(size: DisplaySize) {
         if (CarPlayBackgroundSession.hasSession() && !CarPlayBackgroundSession.isOwner(this)) return
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress || controller != null) return
         if (!wirelessEnabled && showPendingWiredTeardown("start")) return
         // This is a new attempt: a stop left by a blocked start must not hide its failure or its end.
         startupRetryStopped = false
+        bluetoothOffPending = false
         startupRetryButton?.visibility = View.GONE
         val controllerGeneration = restartGeneration
         // Settings → Connection can change the target while this screen stays open (#696).
@@ -6089,7 +6171,12 @@ open class CarPlayHostActivity : ComponentActivity() {
         } else {
             size
         }
-        val requestedConfig = createAirPlayConfig(effectiveSize)
+        val splitFullSize = if (isMultiWindowActive() && SplitScreenSettings.enabled(this)) {
+            splitFullWindowSize(size)
+        } else null
+        val sessionCanvasSize = splitFullSize ?: effectiveSize
+        if (splitFullSize != null) recordDetectedMaximum(splitFullSize)
+        val requestedConfig = createAirPlayConfig(sessionCanvasSize, if (splitFullSize != null) size else sessionCanvasSize)
         val airPlayConfig = requestedConfig.forTransport(config.transport == CarPlayTransport.WIRELESS)
         if (airPlayConfig.callAtCallRate != requestedConfig.callAtCallRate) {
             appendLog("Calls at the call's own rate: wired only, not offered over Wi-Fi")
@@ -6098,7 +6185,8 @@ open class CarPlayHostActivity : ComponentActivity() {
             when {
                 !config.locationReportingEnabled -> null
                 config.identification.vehicleSpeedEnabled &&
-                    !com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) ->
+                    !(com.shilapi.xcertplay.hud.BydOutputSettings.available(this) &&
+                        com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this)) ->
                     // ECARX: the head unit has no GPS of its own, so only the wheel speed goes to the iPhone.
                     VehicleSpeedLocationProvider(
                         EcarxWheelSpeed.NoPosition,
@@ -6163,7 +6251,8 @@ open class CarPlayHostActivity : ComponentActivity() {
             savePairRecord = { record -> AirPlayPersistence.saveLockdownRecord(this, record) },
             clearPairRecord = { devicePublicKey -> AirPlayPersistence.clearLockdownRecord(this, devicePublicKey) },
             locationProvider = locationProvider,
-            vehicleStatusProvider = if (com.shilapi.xcertplay.hud.BydOutputSettings.batteryToIphoneActive(this)) {
+            vehicleStatusProvider = if (com.shilapi.xcertplay.hud.BydOutputSettings.available(this) &&
+                com.shilapi.xcertplay.hud.BydOutputSettings.batteryToIphoneActive(this)) {
                 com.shilapi.xcertplay.hud.BydNavigationOutputs.batteryStatus(applicationContext)
             } else {
                 null
@@ -6176,9 +6265,10 @@ open class CarPlayHostActivity : ComponentActivity() {
         val mediaKeysLog = sessionLog
         CarPlayMediaKeys.attach(this, next) { line -> AsyncDiagnosticLog.append(mediaKeysLog, line) }
         if (airPlayConfig.videoInCar) attachVideoInCar(next)
+        val sessionWindowSize = splitFullSize ?: effectiveSize
         val display = CarPlaySessionDisplay(
             airPlayConfig.main.widthPixels, airPlayConfig.main.heightPixels,
-            displayRotation(), hideTopBar, hideBottomBar, effectiveSize.width, effectiveSize.height,
+            displayRotation(), hideTopBar, hideBottomBar, sessionWindowSize.width, sessionWindowSize.height,
             viewAreas = pendingViewAreas,
             statusBarShown = statusBarShown(),
         )
@@ -6656,25 +6746,30 @@ open class CarPlayHostActivity : ComponentActivity() {
         if (menuOpen) recoveryPendingAfterMenu = true
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress || startupRetryStopped) return
         if (reconnectScheduled) return
-        val startupDelay = if (startupFailure != null && startupFailure.retryable)
+        val bluetoothOff = englishReason.contains(BluetoothRadioCheck.RADIO_OFF_MARK, true)
+        bluetoothOffPending = bluetoothOff
+        val startupDelay = if ((startupFailure != null && startupFailure.retryable) || bluetoothOff)
             startupRetryBudget.nextDelayMillis() else null
-        if (startupFailure != null && startupDelay == null) {
+        if ((startupFailure != null || bluetoothOff) && startupDelay == null) {
             startupRetryStopped = true
             startupRetryButton?.visibility = View.VISIBLE
-            if (knownCause != null) {
+            if (bluetoothOff) {
+                setConnectionStage("$reason\n${getString(R.string.wireless_startup_retries_exhausted)}",
+                    "$englishReason\n${englishResources.getString(R.string.wireless_startup_retries_exhausted)}")
+            } else if (knownCause != null) {
                 setConnectionStage("${getString(ConnectionFailureGuidance.stage(knownCause))}\n" +
                     getString(R.string.wireless_startup_retries_exhausted))
             } else if (startupFailure == WirelessStartupFailure.HOTSPOT_CONFIGURATION) {
                 // Its cause is in English, for the report; the help line below says what to check.
                 setConnectionStage("${getString(R.string.hotspot_network_not_ready)}\n" +
                     getString(R.string.wireless_startup_retries_exhausted))
-            } else if (!startupFailure.retryable) {
+            } else if (startupFailure?.retryable == false) {
                 setConnectionStage(reason, englishReason)
             } else {
                 setConnectionStage("$reason\n${getString(R.string.wireless_startup_retries_exhausted)}",
                     "$englishReason\n${englishResources.getString(R.string.wireless_startup_retries_exhausted)}")
             }
-            appendLog("wireless startup recovery stopped generation=$restartGeneration reason=$startupFailure retries=${startupRetryBudget.retries}")
+            appendLog("wireless startup recovery stopped generation=$restartGeneration reason=${startupFailure ?: "Bluetooth off"} retries=${startupRetryBudget.retries}")
             return
         }
         reconnectScheduled = true

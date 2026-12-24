@@ -343,7 +343,7 @@ class CarPlayHostSettingsTest {
             .first { it.text == activity.getString(R.string.default_icon) }.performClick()
         runIconWork()
         assertNull(AirPlayPersistence.loadCustomAirPlayIconFile(activity))
-        assertEquals(activity.getString(CarBrandBadge.DEFAULT.labelRes), (field("iconStatusView") as TextView).text)
+        assertEquals(AirPlayPersistence.DEFAULT_OEM_LABEL, (field("iconStatusView") as TextView).text)
 
         invoke("cancelSettingsEdits")
         runIconWork()
@@ -359,7 +359,7 @@ class CarPlayHostSettingsTest {
             .first { it.text == activity.getString(R.string.choose_image) }.performClick()
         runIconWork()
         // The crop screen saves the new image itself.
-        AirPlayPersistence.saveCustomAirPlayIcon(activity, rawIcon(R.raw.ic_car_denza))
+        AirPlayPersistence.saveCustomAirPlayIcon(activity, rawIcon(R.raw.ic_car_brand))
         invoke("cancelSettingsEdits")
         runIconWork()
         assertArrayEquals(icon, AirPlayPersistence.loadCustomAirPlayIconFile(activity)!!.readBytes())
@@ -367,19 +367,16 @@ class CarPlayHostSettingsTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun withoutACustomImageThePreviewShowsTheChosenBadge() {
-        AirPlayPersistence.saveCarBrand(activity, CarBrandBadge.DENZA.key)
+    fun withoutACustomImageThePreviewShowsThePackagedBadge() {
+        AirPlayPersistence.saveCarBrand(activity, "unknown")
         invoke("openSettingsMenu")
         runIconWork()
         val shown = ((field("iconPreviewView") as ImageView).drawable as BitmapDrawable).bitmap
-        fun badge(badge: CarBrandBadge): Bitmap {
-            val bytes = rawIcon(badge.iconRawRes)
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
-                BitmapFactory.Options().apply { inSampleSize = 192 / shown.width })
-        }
-        assertTrue(shown.sameAs(badge(CarBrandBadge.DENZA)))
-        assertFalse(shown.sameAs(badge(CarBrandBadge.DEFAULT)))
-        assertEquals(activity.getString(CarBrandBadge.DENZA.labelRes), (field("iconStatusView") as TextView).text)
+        val bytes = rawIcon(CarBrandBadge.DEFAULT.iconRawRes)
+        val badge = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+            BitmapFactory.Options().apply { inSampleSize = 192 / shown.width })
+        assertTrue(shown.sameAs(badge))
+        assertEquals(AirPlayPersistence.DEFAULT_OEM_LABEL, (field("iconStatusView") as TextView).text)
     }
 
     @Test fun aSessionStartingAsTheMenuClosesSendsTheIconThatIsPutBack() {

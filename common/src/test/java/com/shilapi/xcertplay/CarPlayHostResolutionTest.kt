@@ -129,6 +129,27 @@ class CarPlayHostResolutionTest {
 
     // Advanced → Display (experimental) is read once per session. Off, the default, a remembered split size other
     // than the last one is not declared, as on main.
+    @Test @Config(qualifiers = "w2400dp-h1200dp-land-mdpi")
+    fun aSessionStartingInSplitScreenNegotiatesTheFullCanvasAndStartsOnTheSplitArea() {
+        set("displayScalePercent", 100)
+        set("uiScalePercent", 100)
+        set("hideTopBar", true)
+        set("hideBottomBar", true)
+        set("maximumDetectedWidthPixels", 2400)
+        set("maximumDetectedHeightPixels", 1200)
+        SplitScreenSettings.setEnabled(activity, true)
+        org.robolectric.Shadows.shadowOf(activity).setInMultiWindowMode(true)
+
+        val config = config(100, width = 2400, height = 1200, windowWidth = 1532, windowHeight = 1013)
+
+        assertEquals(2400, config.main.widthPixels)
+        assertEquals(1200, config.main.heightPixels)
+        val areas = get("pendingViewAreas") as CarPlayViewAreas
+        assertEquals(CarPlayViewAreas.Kind.SPLIT_SCREEN, areas.kindOf(areas.current))
+        assertEquals(1532, areas.areas[areas.current].width)
+        assertEquals(1532, config.main.viewAreas!![config.main.initialViewArea].width)
+    }
+
     @Test fun displayTransitionsFollowTheirSettingAndOnlyThenDeclareEarlierSplitSizes() {
         SplitScreenSettings.setEnabled(activity, true)
         for (width in listOf(.6f, .9f)) SplitScreenSettings.saveWindow(activity, false, width, .84f)
@@ -141,16 +162,30 @@ class CarPlayHostResolutionTest {
         assertEquals(off + 1, (get("pendingViewAreas") as CarPlayViewAreas).areas.size)
     }
 
-    private fun config(percent: Int, uiPercent: Int = 100, width: Int = 1920, height: Int = 990): AirPlayConfig {
+    private fun config(
+        percent: Int,
+        uiPercent: Int = 100,
+        width: Int = 1920,
+        height: Int = 990,
+        windowWidth: Int = width,
+        windowHeight: Int = height,
+    ): AirPlayConfig {
         set("displayScalePercent", percent)
         set("uiScalePercent", uiPercent)
         AirPlayPersistence.saveDisplayScalePercent(activity, percent)
         AirPlayPersistence.saveUiScalePercent(activity, uiPercent)
         val sizeClass = Class.forName("com.shilapi.xcertplay.CarPlayHostActivity\$DisplaySize")
-        val size = sizeClass.getDeclaredConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            .apply { isAccessible = true }.newInstance(width, height)
-        return activity.javaClass.getDeclaredMethod("createAirPlayConfig", sizeClass)
-            .apply { isAccessible = true }.invoke(activity, size) as AirPlayConfig
+        fun size(w: Int, h: Int) = sizeClass
+            .getDeclaredConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .apply { isAccessible = true }.newInstance(w, h)
+        return if (windowWidth == width && windowHeight == height) {
+            activity.javaClass.getDeclaredMethod("createAirPlayConfig", sizeClass)
+                .apply { isAccessible = true }.invoke(activity, size(width, height)) as AirPlayConfig
+        } else {
+            activity.javaClass.getDeclaredMethod("createAirPlayConfig", sizeClass, sizeClass)
+                .apply { isAccessible = true }
+                .invoke(activity, size(width, height), size(windowWidth, windowHeight)) as AirPlayConfig
+        }
     }
 
     private fun decoder(maxWidth: Int, maxHeight: Int, maxFps: Double = 120.0, alignment: Int = 2, hardware: Boolean = true) {

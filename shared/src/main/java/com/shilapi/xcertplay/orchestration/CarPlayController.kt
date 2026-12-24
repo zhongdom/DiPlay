@@ -213,8 +213,10 @@ class CarPlayController(
             "A location provider is required when location reporting is enabled"
         }
         WifiScanPause.restoreIfNeeded(context.applicationContext)
-        BydNavigationOutputs.start(context.applicationContext)
-        BydNavigationOutputs.setClusterStreamControl(::applyClusterUi)
+        if (com.shilapi.xcertplay.hud.BydOutputSettings.available(context.applicationContext)) {
+            BydNavigationOutputs.start(context.applicationContext)
+            BydNavigationOutputs.setClusterStreamControl(::applyClusterUi)
+        }
     }
 
     private enum class Phase { IDLE, MFI, WIRELESS, IPHONE, REENUMERATION, DATAPATHS, CONTROL }
@@ -432,8 +434,10 @@ class CarPlayController(
             val replacement = activeSession !== session
             if (replacement) {
                 routeGuidanceSession.set(true)
-                BydNavigationOutputs.start(appContext)
-                BydNavigationOutputs.carPlaySessionStarted()
+                if (com.shilapi.xcertplay.hud.BydOutputSettings.available(appContext)) {
+                    BydNavigationOutputs.start(appContext)
+                    BydNavigationOutputs.carPlaySessionStarted()
+                }
                 com.shilapi.xcertplay.glance.CarPlayGlance.setConnected(true)
                 // The gear may have changed since /info.
                 if (videoListener != null) {
@@ -500,7 +504,9 @@ class CarPlayController(
             if (endedCurrent) {
                 finishRouteGuidance()
                 synchronized(albumReplayLock) { initialArtworkReplay = null }
-                BydNavigationOutputs.endNow(preserveTurnOverlay = !closed && config.transport == CarPlayTransport.WIRELESS)
+                if (com.shilapi.xcertplay.hud.BydOutputSettings.available(appContext)) {
+                    BydNavigationOutputs.endNow(preserveTurnOverlay = !closed && config.transport == CarPlayTransport.WIRELESS)
+                }
                 BydBluetoothSuspend.resume(appContext, this@CarPlayController) { debugLog(it) }
                 // Marked as connection diagnostics: the restore lands after the session, and the report keeps those.
                 CarMusicLinkDrop.stop(appContext, this@CarPlayController) { connectionDiagnostic(it) }
@@ -1089,7 +1095,9 @@ class CarPlayController(
     // HUD (SOME/IP) and cluster (AMap broadcast) keep separate state so one failing cannot stall the other.
     private fun onRouteFrame(frame: com.shilapi.xcertplay.iap2.wire.Iap2Frame) {
         routeGuidance.accept(frame.messageId, frame.payload)
-        BydNavigationOutputs.onFrame(frame)
+        if (com.shilapi.xcertplay.hud.BydOutputSettings.available(appContext)) {
+            BydNavigationOutputs.onFrame(frame)
+        }
         com.shilapi.xcertplay.glance.CarPlayGlance.onFrame(frame)
         synchronized(playbackStatus) {
             val previousPlaying = playbackStatus.playing

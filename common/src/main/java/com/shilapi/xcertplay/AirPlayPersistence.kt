@@ -70,6 +70,10 @@ object AirPlayPersistence {
     private const val KEY_MANUFACTURER = "manufacturer"
     private const val KEY_MODEL = "model"
     private const val KEY_OEM_LABEL = "oem_label"
+    private val LEGACY_BYD_LABELS = setOf(
+        "BYD", "Dynasty", "Ocean", "Fang Cheng Bao", "Denza", "Yangwang", "Linghui",
+        "王朝", "海洋", "方程豹", "腾势", "仰望", "领汇",
+    )
     private const val KEY_CAR_BRAND = "car_brand_badge"
     private const val KEY_APP_APPEARANCE = "app_appearance"
     private const val KEY_CARPLAY_NIGHT_MODE = "carplay_night_mode"
@@ -162,7 +166,7 @@ object AirPlayPersistence {
 
     const val DEFAULT_MANUFACTURER = "DiPlay"
     const val DEFAULT_MODEL = "DiPlay"
-    const val DEFAULT_OEM_LABEL = "BYD"
+    const val DEFAULT_OEM_LABEL = "XPENG"
     const val DEFAULT_CAR_BRAND = "default"
     const val DEFAULT_MFI_I2C_PATH = "/dev/i2c-1"
 
@@ -709,11 +713,14 @@ object AirPlayPersistence {
             .apply()
     }
 
-    fun loadOemLabel(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_OEM_LABEL, DEFAULT_OEM_LABEL)
-            // iOS hides the car icon without a label.
-            .orEmpty().ifBlank { DEFAULT_OEM_LABEL }
+    fun loadOemLabel(context: Context): String {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_OEM_LABEL, null)
+            ?.takeIf { it.isNotBlank() }
+        // A label saved by an older BYD preset must not keep the old brand on the CarPlay button.
+        if (stored == null || stored in LEGACY_BYD_LABELS) return DEFAULT_OEM_LABEL
+        return stored
+    }
 
     fun saveOemLabel(context: Context, oemLabel: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -722,9 +729,8 @@ object AirPlayPersistence {
     }
 
     /**
-     * BYD-series badge preset shown in CarPlay: "default" uses the packaged BYD icon, any other value
-     * maps to a matching res/raw icon. A custom gallery image (see [loadCustomAirPlayIconFile]) still
-     * takes priority over this preset.
+     * Packaged car badge shown in CarPlay: unknown keys fall back to [CarBrandBadge.DEFAULT]. A custom
+     * gallery image (see [loadCustomAirPlayIconFile]) still takes priority over this preset.
      */
     fun loadCarBrand(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

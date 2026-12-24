@@ -39,6 +39,17 @@ class CarPlayViewAreasTest {
     }
 
     @Test
+    fun aFullWindowDoesNotPickASplitAreaWhoseShapeIsClose() {
+        val areas = CarPlayViewAreas.build(2400, 1200, CarPlayDock.AUTOMATIC,
+            1532f / 2400 to 1013f / 1200)!!
+        val full = areas.current
+        val split = areas.index(Kind.SPLIT_SCREEN, false, null)!!
+        // A reversing camera can report multi-window while giving DiPlay the whole screen.
+        assertEquals(full, areas.indexFor(2400, 1200, splitScreen = true, portrait = false))
+        assertEquals(split, areas.indexFor(1532, 1013, splitScreen = true, portrait = false))
+    }
+
+    @Test
     fun theWindowPicksSplitScreenOnlyWhenSplitAndCloseInShape() {
         val areas = CarPlayViewAreas.build(2560, 1440, CarPlayDock.AUTOMATIC, split)!!
         assertEquals(0, areas.current)
